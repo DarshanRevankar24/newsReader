@@ -236,7 +236,7 @@ def ingest_top_categories():
     print("Background ingestion started...", flush=True)
     for category in TOP_CATEGORIES:
         try:
-            articles = get_articles_for_topic(category)[:5]
+            articles = get_articles_for_topic(category)[:3]
             if not articles:
                 continue
             summaries = summarize_articles(articles)

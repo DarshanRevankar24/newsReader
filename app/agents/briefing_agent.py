@@ -88,8 +88,12 @@ def generate_daily_briefing(user_id: int):
         llm = get_llm()
         if not llm:
             return "LLM is unavailable. Here are your top headlines:\n" + articles_text
-        response = llm.invoke([HumanMessage(content=prompt)])
-        return response.content
+        try:
+            response = llm.invoke([HumanMessage(content=prompt)])
+            return response.content
+        except Exception as llm_err:
+            print(f"Briefing LLM fallback triggered: {llm_err}", flush=True)
+            return "Here are your top personalized headlines:\n" + articles_text
     except Exception as e:
         return f"Error generating briefing: {e}"
     finally:
