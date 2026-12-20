@@ -2,6 +2,7 @@ feedparser
 python-dotenv
 langchain-groq
 groq
+langchain-core
 python-telegram-bot
 sqlalchemy
 uvicorn
@@ -11,3 +12,4 @@ sentence-transformers
 scikit-learn
 numpy
 requests
+apscheduler

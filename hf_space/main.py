@@ -156,11 +156,53 @@ def get_user_profile_text(user_id):
     db.close()
     return profile.profile_text if profile else "General news reader"
 
+from datetime import datetime, timedelta
+from apscheduler.schedulers.background import BackgroundScheduler
 from db.models import Base as _Base
 from db.core import engine as _engine
+
+TOP_CATEGORIES = ["Technology", "AI", "World", "Business", "Science"]
+_scheduler = BackgroundScheduler(daemon=True)
+
+
+def ingest_top_categories():
+    """Fetch, summarize, and store top-category articles so briefings stay fresh."""
+    print("Background ingestion started...", flush=True)
+    for category in TOP_CATEGORIES:
+        try:
+            articles = get_articles_for_topic(category)[:5]
+            if not articles:
+                continue
+            summaries = summarize_articles(articles)
+            save_articles_to_db(summaries)
+            print(f"Ingested {len(summaries)} articles for '{category}'.", flush=True)
+        except Exception as e:
+            print(f"Background ingestion error for '{category}': {e}", flush=True)
+    print("Background ingestion complete.", flush=True)
+
 
 @app.on_event("startup")
 async def startup_event():
     print("Creating database tables...", flush=True)
     _Base.metadata.create_all(bind=_engine)
     print("Database ready.", flush=True)
+
+    if not _scheduler.running:
+        _scheduler.add_job(
+            ingest_top_categories,
+            trigger="interval",
+            minutes=30,
+            id="ingest_top_categories",
+            replace_existing=True,
+            max_instances=1,
+            next_run_time=datetime.utcnow() + timedelta(seconds=10),
+        )
+        _scheduler.start()
+        print("Background feed scheduler started.", flush=True)
+
+
+@app.on_event("shutdown")
+async def shutdown_event():
+    if _scheduler.running:
+        _scheduler.shutdown(wait=False)
+        print("Background feed scheduler stopped.", flush=True)
