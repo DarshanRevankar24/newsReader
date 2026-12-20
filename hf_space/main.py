@@ -106,9 +106,11 @@ def submit_feedback(feedback: Feedback):
     
     return {"status": "success", "message": "Feedback recorded and profile updated"}
 
+import json
 from email.utils import parsedate_to_datetime
 from db.models import UserProfile, Article
 from db.core import SessionLocal
+from utils.embeddings import embed
 
 
 def _parse_published_date(published_str):
@@ -130,15 +132,19 @@ def save_articles_to_db(articles):
                 continue
             exists = db.query(Article).filter(Article.id == art['link']).first()
             if not exists:
+                text_for_embedding = f"{art['title']}. {summary}"
                 new_art = Article(
                     id=art['link'],
                     title=art['title'],
                     summary=summary,
                     source=art['source'],
                     published=_parse_published_date(art.get('published')),
-                    embedding=""
+                    embedding=json.dumps(embed(text_for_embedding))
                 )
                 db.add(new_art)
+            elif not exists.embedding:
+                text_for_embedding = f"{exists.title}. {exists.summary or summary}"
+                exists.embedding = json.dumps(embed(text_for_embedding))
         db.commit()
     finally:
         db.close()

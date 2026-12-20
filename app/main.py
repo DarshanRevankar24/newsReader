@@ -1,5 +1,5 @@
 import os
-from fastapi import FastAPI, Query, Request
+from fastapi import FastAPI, Query
 from agents.briefing_agent import generate_daily_briefing
 
 # ... existing imports ...
@@ -34,54 +34,36 @@ def debug_env():
         "GROQ_API_KEY_length": len(key),
     }
 
-from db.models import Base
-from db.core import engine
-
-@app.on_event("startup")
-def on_startup():
-    print("Creating database tables...")
-    Base.metadata.create_all(bind=engine)
-
 @app.get("/briefing")
 def get_briefing(user_id: str = "user_1"):
-    briefing = generate_daily_briefing(numeric_user_id(user_id))
-    return {"briefing": briefing}
+    try:
+        briefing = generate_daily_briefing(numeric_user_id(user_id))
+        return {"briefing": briefing}
+    except Exception as e:
+        return {"briefing": f"Error generating briefing: {str(e)}"}
 
 @app.get("/news/{topic}")
 def get_news(topic: str, user_id: str = "user_1"):
-    # 1. Get articles for the topic
-    # Using get_articles_for_topic from rss_agent
-    articles = get_articles_for_topic(topic)
-    
-    if not articles:
-        return {"message": f"No articles found for topic: {topic}", "news": []}
+    try:
+        articles = get_articles_for_topic(topic)
+        
+        if not articles:
+            return {"message": f"No articles found for topic: {topic}", "news": []}
 
-    # 2. Get User Interests
-    # Currently from memory_agent (in-memory), later will be from DB
-    interests = get_user_interests(user_id)
-    
-    # 3. Rank Articles
-    # Using the fixed rank_agent function
-    ranked_articles = rank_articles_with_llm(
-        articles,
-        interests
-    )
+        interests = get_user_interests(user_id)
+        ranked_articles = rank_articles_with_llm(articles, interests)
+        top_articles = ranked_articles[:5]
+        summaries = summarize_articles(top_articles)
+        update_memory(user_id, top_articles)
+        save_articles_to_db(top_articles)
 
-    # 4. Limit and Summarize
-    # Summarize top 5
-    top_articles = ranked_articles[:5]
-    summaries = summarize_articles(top_articles)
-
-    # 5. Update Memory
-    # Record that these articles proved relevant (or just seen)
-    update_memory(user_id, top_articles)
-    save_articles_to_db(top_articles)
-
-    return {
-        "user_id": user_id,
-        "interests": interests,
-        "news": summaries
-    }
+        return {
+            "user_id": user_id,
+            "interests": interests,
+            "news": summaries
+        }
+    except Exception as e:
+        return {"message": f"Error fetching news: {str(e)}", "news": []}
 
 from pydantic import BaseModel
 
@@ -124,26 +106,48 @@ def submit_feedback(feedback: Feedback):
     
     return {"status": "success", "message": "Feedback recorded and profile updated"}
 
+import json
+from email.utils import parsedate_to_datetime
 from db.models import UserProfile, Article
 from db.core import SessionLocal
+from utils.embeddings import embed
+
+
+def _parse_published_date(published_str):
+    if not published_str or published_str == "Unknown":
+        return None
+    try:
+        dt = parsedate_to_datetime(published_str)
+        return dt.replace(tzinfo=None) if dt.tzinfo else dt
+    except Exception:
+        return None
+
 
 def save_articles_to_db(articles):
     db = SessionLocal()
-    for art in articles:
-        # Check if exists
-        exists = db.query(Article).filter(Article.id == art['link']).first()
-        if not exists:
-            new_art = Article(
-                id=art['link'],
-                title=art['title'],
-                summary=art['summary'],
-                source=art['source'],
-                published=None, # date parsing is complex, skipping for now
-                embedding=""
-            )
-            db.add(new_art)
-    db.commit()
-    db.close()
+    try:
+        for art in articles:
+            summary = art.get("summary", "")
+            if summary.startswith(("Error summarizing:", "Summary unavailable")):
+                continue
+            exists = db.query(Article).filter(Article.id == art['link']).first()
+            if not exists:
+                text_for_embedding = f"{art['title']}. {summary}"
+                new_art = Article(
+                    id=art['link'],
+                    title=art['title'],
+                    summary=summary,
+                    source=art['source'],
+                    published=_parse_published_date(art.get('published')),
+                    embedding=json.dumps(embed(text_for_embedding))
+                )
+                db.add(new_art)
+            elif not exists.embedding:
+                text_for_embedding = f"{exists.title}. {exists.summary or summary}"
+                exists.embedding = json.dumps(embed(text_for_embedding))
+        db.commit()
+    finally:
+        db.close()
 
 def get_user_profile_text(user_id):
     db = SessionLocal()
@@ -152,96 +156,11 @@ def get_user_profile_text(user_id):
     db.close()
     return profile.profile_text if profile else "General news reader"
 
-from telegram import Bot, Update
+from db.models import Base as _Base
+from db.core import engine as _engine
 
-# Telegram config
-BASE_URL = os.getenv("BASE_URL", "https://YOUR_FIREBASE_APP_URL") # E.g., your Cloud Run or Firebase Hosting URL
-WEBHOOK_PATH = "/telegram-webhook"
-WEBHOOK_URL = f"{BASE_URL}{WEBHOOK_PATH}"
-TELEGRAM_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN")
-
-# Bot instance - no initialize() call needed for send_message
-tg_bot = Bot(token=TELEGRAM_TOKEN) if TELEGRAM_TOKEN else None
-if tg_bot:
-    print("Telegram Bot instance ready.", flush=True)
-else:
-    print("No TELEGRAM_BOT_TOKEN set.", flush=True)
-
-@app.post(WEBHOOK_PATH)
-async def telegram_webhook(request: Request):
-    if not tg_bot:
-        return {"ok": False, "error": "No bot token"}
-
-    data = await request.json()
-    msg = data.get("message") or data.get("edited_message")
-    if not msg:
-        return {"ok": True}
-
-    chat_id = msg["chat"]["id"]
-    text = msg.get("text", "").strip()
-    user_id = str(msg.get("from", {}).get("id", "1"))
-
-    async def send(reply: str):
-        await tg_bot.send_message(chat_id=chat_id, text=reply[:4096])
-
-    if text.startswith("/start") or text.startswith("/help"):
-        await send(
-            "Hello! I am your AI News Agent ☁️\n\n"
-            "Commands:\n"
-            "/news <topic> - Get latest news\n"
-            "/briefing - Get your daily AI briefing\n"
-            "/help - Show this message"
-        )
-
-    elif text.startswith("/news"):
-        topic = text.replace("/news", "", 1).strip()
-        if not topic:
-            await send("Please provide a topic. Example: /news AI")
-            return {"ok": True}
-        await send(f"🔍 Fetching news for '{topic}'...")
-        try:
-            articles = get_articles_for_topic(topic)
-            if not articles:
-                await send(f"No articles found for '{topic}'. Try a broader term.")
-                return {"ok": True}
-            interests = get_user_interests(user_id)
-            ranked = rank_articles_with_llm(articles, interests)[:5]
-            summaries = summarize_articles(ranked)
-            reply = f"📰 *News for {topic}:*\n\n"
-            for item in summaries:
-                reply += f"• {item['title']}\n{item['summary']}\n🔗 {item['link']}\n\n"
-            reply += "☕ https://buymeacoffee.com/darshanrevankar"
-            await send(reply)
-        except Exception as e:
-            await send(f"Sorry, something went wrong: {e}")
-
-    elif text.startswith("/briefing"):
-        await send("Writing your daily briefing... (this takes a few seconds)")
-        try:
-            briefing = generate_daily_briefing(1)
-            briefing += "\n\n☕ https://buymeacoffee.com/darshanrevankar"
-            await send(briefing)
-        except Exception as e:
-            await send(f"Failed to generate briefing: {e}")
-
-    else:
-        # Treat plain text as a news topic
-        topic = text
-        await send(f"🔍 Fetching news for '{topic}'...")
-        try:
-            articles = get_articles_for_topic(topic)
-            if not articles:
-                await send(f"No articles found for '{topic}'.")
-                return {"ok": True}
-            interests = get_user_interests(user_id)
-            ranked = rank_articles_with_llm(articles, interests)[:5]
-            summaries = summarize_articles(ranked)
-            reply = f"📰 *News for {topic}:*\n\n"
-            for item in summaries:
-                reply += f"• {item['title']}\n{item['summary']}\n🔗 {item['link']}\n\n"
-            reply += "☕ https://buymeacoffee.com/darshanrevankar"
-            await send(reply)
-        except Exception as e:
-            await send(f"Error: {e}")
-
-    return {"ok": True}
+@app.on_event("startup")
+async def startup_event():
+    print("Creating database tables...", flush=True)
+    _Base.metadata.create_all(bind=_engine)
+    print("Database ready.", flush=True)
