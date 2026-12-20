@@ -106,26 +106,42 @@ def submit_feedback(feedback: Feedback):
     
     return {"status": "success", "message": "Feedback recorded and profile updated"}
 
+from email.utils import parsedate_to_datetime
 from db.models import UserProfile, Article
 from db.core import SessionLocal
 
+
+def _parse_published_date(published_str):
+    if not published_str or published_str == "Unknown":
+        return None
+    try:
+        dt = parsedate_to_datetime(published_str)
+        return dt.replace(tzinfo=None) if dt.tzinfo else dt
+    except Exception:
+        return None
+
+
 def save_articles_to_db(articles):
     db = SessionLocal()
-    for art in articles:
-        # Check if exists
-        exists = db.query(Article).filter(Article.id == art['link']).first()
-        if not exists:
-            new_art = Article(
-                id=art['link'],
-                title=art['title'],
-                summary=art['summary'],
-                source=art['source'],
-                published=None, # date parsing is complex, skipping for now
-                embedding=""
-            )
-            db.add(new_art)
-    db.commit()
-    db.close()
+    try:
+        for art in articles:
+            summary = art.get("summary", "")
+            if summary.startswith(("Error summarizing:", "Summary unavailable")):
+                continue
+            exists = db.query(Article).filter(Article.id == art['link']).first()
+            if not exists:
+                new_art = Article(
+                    id=art['link'],
+                    title=art['title'],
+                    summary=summary,
+                    source=art['source'],
+                    published=_parse_published_date(art.get('published')),
+                    embedding=""
+                )
+                db.add(new_art)
+        db.commit()
+    finally:
+        db.close()
 
 def get_user_profile_text(user_id):
     db = SessionLocal()
