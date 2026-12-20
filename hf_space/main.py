@@ -51,6 +51,13 @@ def get_news(topic: str, user_id: str = "user_1"):
             return {"message": f"No articles found for topic: {topic}", "news": []}
 
         interests = get_user_interests(user_id)
+        profile_text = get_user_profile_text(user_id)
+        for line in profile_text.splitlines():
+            if line.startswith("Interests:"):
+                saved_interests = [t.strip() for t in line.split("Interests:", 1)[1].split(",") if t.strip()]
+                if saved_interests:
+                    interests = saved_interests
+                break
         ranked_articles = rank_articles_with_llm(articles, interests)
         top_articles = ranked_articles[:5]
         summaries = summarize_articles(top_articles)
@@ -71,6 +78,73 @@ class Feedback(BaseModel):
     user_id: str
     article_link: str
     interaction_type: str  # 'like', 'dislike', 'click'
+
+
+class ProfileUpdate(BaseModel):
+    user_id: str
+    interests: list[str]
+
+
+@app.get("/profile/{user_id}")
+def get_profile(user_id: str):
+    db = SessionLocal()
+    try:
+        uid = numeric_user_id(user_id)
+        profile = db.query(UserProfile).filter_by(user_id=uid).first()
+        if not profile:
+            return {"user_id": user_id, "profile_text": "", "interests": []}
+        text = profile.profile_text or ""
+        interests = []
+        for line in text.splitlines():
+            if line.startswith("Interests:"):
+                raw = line.split("Interests:", 1)[1]
+                interests = [item.strip() for item in raw.split(",") if item.strip()]
+                break
+        return {"user_id": user_id, "profile_text": text, "interests": interests}
+    finally:
+        db.close()
+
+
+@app.post("/profile")
+def save_profile(payload: ProfileUpdate):
+    from db.models import User
+    from datetime import datetime
+
+    cleaned = [t.strip() for t in payload.interests if t.strip()]
+    profile_text = f"Interests: {', '.join(cleaned)}" if cleaned else "General news reader"
+    uid = numeric_user_id(payload.user_id)
+
+    db = SessionLocal()
+    try:
+        user = db.query(User).filter_by(id=uid).first()
+        if not user:
+            db.add(User(id=uid))
+            db.flush()
+
+        profile = db.query(UserProfile).filter_by(user_id=uid).first()
+        embedding_str = json.dumps(embed(profile_text))
+        if profile:
+            # Preserve any feedback signals while updating the Interests header line
+            other_lines = [
+                line for line in (profile.profile_text or "").splitlines()
+                if not line.startswith("Interests:") and line != "General news reader"
+            ]
+            combined_text = "\n".join([profile_text] + other_lines)
+            profile.profile_text = combined_text
+            profile.embedding = json.dumps(embed(combined_text))
+            profile.updated_at = datetime.utcnow()
+        else:
+            profile = UserProfile(
+                user_id=uid,
+                profile_text=profile_text,
+                embedding=embedding_str,
+                updated_at=datetime.utcnow(),
+            )
+            db.add(profile)
+        db.commit()
+        return {"status": "success", "user_id": payload.user_id, "interests": cleaned}
+    finally:
+        db.close()
 
 @app.post("/feedback")
 def submit_feedback(feedback: Feedback):
@@ -195,7 +269,7 @@ async def startup_event():
             id="ingest_top_categories",
             replace_existing=True,
             max_instances=1,
-            next_run_time=datetime.utcnow() + timedelta(seconds=10),
+            next_run_time=datetime.now() + timedelta(seconds=10),
         )
         _scheduler.start()
         print("Background feed scheduler started.", flush=True)

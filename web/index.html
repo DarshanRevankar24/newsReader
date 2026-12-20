@@ -332,6 +332,90 @@
     .skel-body-2 { height: 12px; width: 85%; }
     .skel-body-3 { height: 12px; width: 70%; }
 
+    /* ===================== NAV ACTIONS & MODAL ===================== */
+    .nav-btn {
+      padding: 7px 14px; border-radius: 50px;
+      border: 1px solid var(--border);
+      background: var(--bg-card); color: var(--text-secondary);
+      font-family: inherit; font-size: 0.82rem; font-weight: 500;
+      cursor: pointer; transition: all 0.2s;
+      display: inline-flex; align-items: center; gap: 6px;
+    }
+    .nav-btn:hover, .nav-btn.active {
+      background: rgba(99,102,241,0.16);
+      border-color: rgba(99,102,241,0.45);
+      color: var(--text-primary);
+    }
+    .saved-badge {
+      padding: 1px 7px; border-radius: 50px;
+      background: rgba(99,102,241,0.25); color: #a5b4fc;
+      font-size: 0.72rem; font-weight: 700;
+    }
+    .action-btn.save:hover {
+      background: rgba(99,102,241,0.14);
+      border-color: rgba(99,102,241,0.4);
+      color: #a5b4fc;
+    }
+    .action-btn.save.saved {
+      background: rgba(99,102,241,0.18);
+      border-color: rgba(99,102,241,0.45);
+      color: #c7d2fe;
+    }
+
+    .modal-backdrop {
+      display: none; position: fixed; inset: 0; z-index: 1000;
+      background: rgba(5, 7, 15, 0.78);
+      backdrop-filter: blur(8px);
+      align-items: center; justify-content: center; padding: 20px;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal-card {
+      width: 100%; max-width: 520px;
+      background: #0d1022;
+      border: 1px solid var(--border-hover);
+      border-radius: var(--radius-xl);
+      padding: 28px;
+      box-shadow: 0 24px 64px rgba(0,0,0,0.65);
+      animation: fadeUp 0.25s ease;
+    }
+    .modal-header {
+      display: flex; align-items: center; justify-content: space-between;
+      margin-bottom: 10px;
+    }
+    .modal-header h2 { font-size: 1.2rem; font-weight: 700; }
+    .modal-close {
+      background: none; border: none; color: var(--text-muted);
+      font-size: 1.3rem; cursor: pointer; padding: 4px 8px;
+    }
+    .modal-close:hover { color: var(--text-primary); }
+    .modal-sub { color: var(--text-secondary); font-size: 0.88rem; margin-bottom: 18px; }
+    .modal-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
+    .modal-chip {
+      padding: 7px 14px; border-radius: 50px;
+      border: 1px solid var(--border); background: var(--bg-card);
+      color: var(--text-secondary); font-family: inherit; font-size: 0.82rem;
+      cursor: pointer; transition: all 0.2s;
+    }
+    .modal-chip.selected {
+      background: linear-gradient(135deg, rgba(99,102,241,0.3), rgba(139,92,246,0.3));
+      border-color: var(--accent-1); color: var(--text-primary); font-weight: 600;
+    }
+    .modal-input {
+      width: 100%; padding: 11px 14px; border-radius: var(--radius-md);
+      background: rgba(255,255,255,0.05); border: 1px solid var(--border);
+      color: var(--text-primary); font-family: inherit; font-size: 0.9rem;
+      outline: none; margin-bottom: 18px;
+    }
+    .modal-input:focus { border-color: var(--accent-1); }
+    .modal-footer { display: flex; justify-content: flex-end; gap: 10px; }
+    .btn-primary {
+      padding: 10px 20px; border-radius: var(--radius-md); border: none;
+      background: linear-gradient(135deg, var(--accent-1), var(--accent-2));
+      color: #fff; font-family: inherit; font-size: 0.9rem; font-weight: 600;
+      cursor: pointer;
+    }
+    .btn-primary:disabled { opacity: 0.6; cursor: not-allowed; }
+
     /* ===================== EMPTY / ERROR STATES ===================== */
     .empty-state {
       text-align: center; padding: 60px 20px; grid-column: 1/-1;
@@ -399,6 +483,12 @@
         <span class="logo-text">News<span>AI</span></span>
       </a>
       <div class="nav-user">
+        <button class="nav-btn" id="saved-tab-btn" onclick="toggleSavedView()">
+          🔖 Saved <span class="saved-badge" id="saved-count">0</span>
+        </button>
+        <button class="nav-btn" onclick="openInterestsModal()" title="Customize your interests">
+          ⚙️ Interests
+        </button>
         <label for="username-input">Your name:</label>
         <input type="text" id="username-input" placeholder="e.g. darshan" maxlength="20" autocomplete="off" />
       </div>
@@ -457,6 +547,18 @@
     </div>
   </section>
 
+  <!-- Saved Articles (Read Later) -->
+  <section class="news-section" id="saved-section" style="display:none; margin-bottom: 48px;">
+    <div class="section-header">
+      <div class="section-title">
+        🔖 Saved for Later
+        <span class="pill" id="saved-section-count">0</span>
+      </div>
+      <button class="nav-btn" onclick="toggleSavedView(false)">← Back to Feed</button>
+    </div>
+    <div class="news-grid" id="saved-grid"></div>
+  </section>
+
   <!-- News Results -->
   <section class="news-section" id="news-section" style="display:none">
     <div class="section-header">
@@ -478,28 +580,68 @@
   </div>
 </footer>
 
+<!-- ===================== INTERESTS MODAL ===================== -->
+<div class="modal-backdrop" id="interests-modal" onclick="if(event.target===this) closeInterestsModal()">
+  <div class="modal-card">
+    <div class="modal-header">
+      <h2>⚙️ Personalize Your Interests</h2>
+      <button class="modal-close" onclick="closeInterestsModal()" aria-label="Close">✕</button>
+    </div>
+    <p class="modal-sub">Pick your favorite topics or add custom ones so your Daily Briefing &amp; rankings match what you care about.</p>
+    <div class="modal-chips" id="modal-chips"></div>
+    <input type="text" class="modal-input" id="custom-interests-input" placeholder="Custom topics (comma-separated, e.g. SpaceX, Rust, Formula 1)" />
+    <div class="modal-footer">
+      <button class="nav-btn" onclick="closeInterestsModal()">Cancel</button>
+      <button class="btn-primary" id="save-interests-btn" onclick="saveInterests()">Save Interests</button>
+    </div>
+  </div>
+</div>
+
 <!-- ===================== JAVASCRIPT ===================== -->
 <script>
   // ── Config ──────────────────────────────────────────────────────────────────
   const API_BASE = 'https://darshanrevankar-newsai.hf.space';
 
   // ── User Identity ───────────────────────────────────────────────────────────
+  function getVisitorId() {
+    let vid = localStorage.getItem('newsai_visitor_id');
+    if (!vid) {
+      const rand = (window.crypto && crypto.randomUUID)
+        ? crypto.randomUUID().replace(/-/g, '').slice(0, 8)
+        : Math.random().toString(36).slice(2, 10);
+      vid = `user_${rand}`;
+      localStorage.setItem('newsai_visitor_id', vid);
+    }
+    return vid;
+  }
+
   const usernameInput = document.getElementById('username-input');
   let savedUsername = localStorage.getItem('newsai_username') || '';
   usernameInput.value = savedUsername;
   usernameInput.addEventListener('input', () => {
-    localStorage.setItem('newsai_username', usernameInput.value.trim() || 'user_1');
+    const val = usernameInput.value.trim();
+    if (val) {
+      localStorage.setItem('newsai_username', val);
+    } else {
+      localStorage.removeItem('newsai_username');
+    }
   });
   function getUserId() {
     const val = usernameInput.value.trim();
-    if (!val) return 'user_1';
-    // If numeric use as-is, else prefix
+    if (!val) return getVisitorId();
     return isNaN(val) ? `user_${val}` : val;
   }
 
   // ── State ───────────────────────────────────────────────────────────────────
   let currentTopic = '';
   let activeChip = null;
+  let currentArticles = [];
+  let showingSaved = false;
+
+  const PRESET_TOPICS = [
+    'Technology', 'AI', 'World', 'India', 'Business', 'Sports',
+    'Cricket', 'Health', 'Science', 'Entertainment', 'Startups', 'Politics'
+  ];
 
   // ── Search ──────────────────────────────────────────────────────────────────
   document.getElementById('search-input').addEventListener('keydown', e => {
@@ -566,32 +708,243 @@
     const articles = data.news || [];
 
     if (!articles.length) {
+      currentArticles = [];
       grid.innerHTML = `
         <div class="empty-state">
           <div class="emoji">📭</div>
-          <h3>No articles found for "${currentTopic}"</h3>
+          <h3>No articles found for "${escHtml(currentTopic)}"</h3>
           <p>Try a different or broader topic.</p>
         </div>`;
       return;
     }
 
-    grid.innerHTML = articles.map((art, i) => `
-      <div class="news-card" style="animation-delay:${i * 0.07}s" id="card-${i}">
+    currentArticles = articles;
+    grid.innerHTML = articles.map((art, i) => buildArticleCard(art, i, 'feed')).join('');
+
+    showToast(`Loaded ${articles.length} articles for "${currentTopic}"`, 'success');
+  }
+
+  function buildArticleCard(art, idx, mode) {
+    const saved = isArticleSaved(art.link);
+    const delay = mode === 'feed' ? `animation-delay:${idx * 0.07}s` : '';
+    const timeLabel = formatPublishedDate(art.published);
+    const saveAction = mode === 'feed'
+      ? `toggleSaveArticle(${idx})`
+      : `removeSavedArticle('${escHtml(art.link || '')}')`;
+
+    return `
+      <div class="news-card" style="${delay}">
         <div class="card-source">
           <span class="source-badge">${escHtml(art.source || 'Unknown')}</span>
-          <span class="card-time">Just now</span>
+          <span class="card-time">${escHtml(timeLabel)}</span>
         </div>
         <div class="card-title">${escHtml(art.title || 'No title')}</div>
         <div class="card-summary">${escHtml(art.summary || 'No summary available.')}</div>
         <div class="card-actions">
           <button class="action-btn like" onclick="sendFeedback('${escHtml(art.link || '')}', 'like', this)" title="Like">👍 Like</button>
           <button class="action-btn dislike" onclick="sendFeedback('${escHtml(art.link || '')}', 'dislike', this)" title="Dislike">👎 Dislike</button>
+          <button class="action-btn save ${saved ? 'saved' : ''}" onclick="${saveAction}" title="Save for later">
+            ${saved ? '🔖 Saved' : '🔖 Save'}
+          </button>
           ${art.link ? `<a class="action-btn read-more" href="${escHtml(art.link)}" target="_blank" rel="noopener">Read →</a>` : ''}
         </div>
-      </div>
-    `).join('');
+      </div>`;
+  }
 
-    showToast(`Loaded ${articles.length} articles for "${currentTopic}"`, 'success');
+  // ── Bookmarks / Read Later ──────────────────────────────────────────────────
+  function getSavedArticles() {
+    try {
+      return JSON.parse(localStorage.getItem('newsai_saved_articles') || '[]');
+    } catch {
+      return [];
+    }
+  }
+
+  function setSavedArticles(list) {
+    localStorage.setItem('newsai_saved_articles', JSON.stringify(list));
+    updateSavedCount();
+  }
+
+  function isArticleSaved(link) {
+    if (!link) return false;
+    return getSavedArticles().some(a => a.link === link);
+  }
+
+  function updateSavedCount() {
+    const count = getSavedArticles().length;
+    document.getElementById('saved-count').textContent = count;
+    const secCount = document.getElementById('saved-section-count');
+    if (secCount) secCount.textContent = count;
+  }
+
+  function toggleSaveArticle(idx) {
+    const art = currentArticles[idx];
+    if (!art || !art.link) return;
+    const list = getSavedArticles();
+    const existingIdx = list.findIndex(a => a.link === art.link);
+    if (existingIdx >= 0) {
+      list.splice(existingIdx, 1);
+      showToast('Removed from Saved.', 'info');
+    } else {
+      list.unshift({
+        title: art.title || '',
+        summary: art.summary || '',
+        source: art.source || 'Unknown',
+        link: art.link,
+        published: art.published || ''
+      });
+      showToast('Saved for later!', 'success');
+    }
+    setSavedArticles(list);
+    if (currentArticles.length) {
+      document.getElementById('news-grid').innerHTML = currentArticles
+        .map((a, i) => buildArticleCard(a, i, 'feed')).join('');
+    }
+    if (showingSaved) renderSavedArticles();
+  }
+
+  function removeSavedArticle(link) {
+    const list = getSavedArticles().filter(a => a.link !== link);
+    setSavedArticles(list);
+    renderSavedArticles();
+    if (currentArticles.length) {
+      document.getElementById('news-grid').innerHTML = currentArticles
+        .map((a, i) => buildArticleCard(a, i, 'feed')).join('');
+    }
+    showToast('Removed from Saved.', 'info');
+  }
+
+  function toggleSavedView(forceState) {
+    showingSaved = typeof forceState === 'boolean' ? forceState : !showingSaved;
+    const savedSec = document.getElementById('saved-section');
+    const newsSec = document.getElementById('news-section');
+    const tabBtn = document.getElementById('saved-tab-btn');
+
+    if (showingSaved) {
+      savedSec.style.display = 'block';
+      newsSec.style.display = 'none';
+      tabBtn.classList.add('active');
+      renderSavedArticles();
+      savedSec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } else {
+      savedSec.style.display = 'none';
+      if (currentArticles.length) newsSec.style.display = 'block';
+      tabBtn.classList.remove('active');
+    }
+  }
+
+  function renderSavedArticles() {
+    const grid = document.getElementById('saved-grid');
+    const list = getSavedArticles();
+    if (!list.length) {
+      grid.innerHTML = `
+        <div class="empty-state">
+          <div class="emoji">🔖</div>
+          <h3>No saved articles yet</h3>
+          <p>Click "Save" on any article card to bookmark it for later reading.</p>
+        </div>`;
+      return;
+    }
+    grid.innerHTML = list.map((art, i) => buildArticleCard(art, i, 'saved')).join('');
+  }
+
+  // ── Interests Modal & Profile ───────────────────────────────────────────────
+  function getSavedInterests() {
+    try {
+      return JSON.parse(localStorage.getItem('newsai_interests') || '[]');
+    } catch {
+      return [];
+    }
+  }
+
+  function openInterestsModal() {
+    const modal = document.getElementById('interests-modal');
+    const chipsWrap = document.getElementById('modal-chips');
+    const customInput = document.getElementById('custom-interests-input');
+    const saved = getSavedInterests();
+    const presetLower = new Set(PRESET_TOPICS.map(t => t.toLowerCase()));
+
+    chipsWrap.innerHTML = PRESET_TOPICS.map(topic => {
+      const isSel = saved.some(s => s.toLowerCase() === topic.toLowerCase());
+      return `<button type="button" class="modal-chip ${isSel ? 'selected' : ''}" data-topic="${escHtml(topic)}" onclick="this.classList.toggle('selected')">${escHtml(topic)}</button>`;
+    }).join('');
+
+    const customOnly = saved.filter(s => !presetLower.has(s.toLowerCase()));
+    customInput.value = customOnly.join(', ');
+    modal.classList.add('open');
+  }
+
+  function closeInterestsModal() {
+    document.getElementById('interests-modal').classList.remove('open');
+  }
+
+  async function saveInterests() {
+    const btn = document.getElementById('save-interests-btn');
+    const selected = Array.from(document.querySelectorAll('#modal-chips .modal-chip.selected'))
+      .map(el => el.dataset.topic);
+    const customRaw = document.getElementById('custom-interests-input').value;
+    const customList = customRaw.split(',').map(s => s.trim()).filter(Boolean);
+
+    const seen = new Set();
+    const merged = [];
+    for (const item of [...selected, ...customList]) {
+      const key = item.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        merged.push(item);
+      }
+    }
+
+    btn.disabled = true;
+    btn.textContent = 'Saving…';
+    localStorage.setItem('newsai_interests', JSON.stringify(merged));
+    localStorage.setItem('newsai_interests_onboarded', '1');
+
+    try {
+      const res = await fetch(`${API_BASE}/profile`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ user_id: getUserId(), interests: merged })
+      });
+      if (!res.ok) throw new Error(`Server error: ${res.status}`);
+      showToast('Interests saved to your profile!', 'success');
+      closeInterestsModal();
+    } catch (err) {
+      showToast('Saved locally; backend sync failed.', 'error');
+      closeInterestsModal();
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Save Interests';
+    }
+  }
+
+  async function syncProfileOnLoad() {
+    try {
+      const res = await fetch(`${API_BASE}/profile/${encodeURIComponent(getUserId())}`);
+      if (!res.ok) return;
+      const data = await res.json();
+      if (Array.isArray(data.interests) && data.interests.length && !getSavedInterests().length) {
+        localStorage.setItem('newsai_interests', JSON.stringify(data.interests));
+      }
+    } catch {
+      // Ignore network errors during background sync
+    }
+  }
+
+  // ── Date Formatting ─────────────────────────────────────────────────────────
+  function formatPublishedDate(publishedStr) {
+    if (!publishedStr || publishedStr === 'Unknown') return 'Recent';
+    const dt = new Date(publishedStr);
+    if (isNaN(dt.getTime())) return 'Recent';
+    const diffMs = Date.now() - dt.getTime();
+    if (diffMs < 0) return 'Just now';
+    const mins = Math.floor(diffMs / 60000);
+    if (mins < 60) return mins <= 1 ? 'Just now' : `${mins}m ago`;
+    const hours = Math.floor(mins / 60);
+    if (hours < 24) return `${hours}h ago`;
+    const days = Math.floor(hours / 24);
+    if (days < 7) return `${days}d ago`;
+    return dt.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
   }
 
   // ── Briefing ────────────────────────────────────────────────────────────────
@@ -674,9 +1027,24 @@
 
   // ── Auto-load on first visit ─────────────────────────────────────────────────
   window.addEventListener('DOMContentLoaded', () => {
-    // Load Technology news by default
-    const techChip = document.querySelector('.chip');
-    if (techChip) techChip.click();
+    getVisitorId();
+    updateSavedCount();
+    syncProfileOnLoad();
+
+    if (!localStorage.getItem('newsai_interests_onboarded')) {
+      setTimeout(() => openInterestsModal(), 600);
+    }
+
+    // Load user's first saved interest or Technology by default
+    const savedInterests = getSavedInterests();
+    const initialTopic = savedInterests.length ? savedInterests[0] : null;
+    if (initialTopic) {
+      document.getElementById('search-input').value = initialTopic;
+      fetchNews(initialTopic);
+    } else {
+      const techChip = document.querySelector('.chip');
+      if (techChip) techChip.click();
+    }
   });
 </script>
 </body>
