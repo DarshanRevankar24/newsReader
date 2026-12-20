@@ -15,24 +15,16 @@ app = FastAPI()
 from fastapi.middleware.cors import CORSMiddleware
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=["https://darshanrevankar24.github.io"],
+    allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$",
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Content-Type"],
 )
 
 @app.get("/")
 def home():
-    return {"backend":"up"}
-
-@app.get("/debug")
-def debug_env():
-    key = os.getenv("GROQ_API_KEY", "")
-    return {
-        "GROQ_API_KEY_set": bool(key),
-        "GROQ_API_KEY_prefix": key[:8] + "..." if len(key) > 8 else "NOT SET",
-        "GROQ_API_KEY_length": len(key),
-    }
+    return {"backend": "up"}
 
 @app.get("/briefing")
 def get_briefing(user_id: str = "user_1"):
