@@ -61,15 +61,6 @@ Localhost origins are permitted by the backend CORS policy for testing.
 
 ---
 
-## 📸 Screenshots
-
-> _Add screenshots of the NewsAI feed, Interests modal, and Daily AI Briefing here._
-<!-- Example:
-![NewsAI Feed](docs/screenshots/feed.png)
--->
-
----
-
 ## 📁 Project Structure
 
 ```text
