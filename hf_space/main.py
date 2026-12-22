@@ -43,14 +43,14 @@ def get_news(topic: str, user_id: str = "user_1"):
             return {"message": f"No articles found for topic: {topic}", "news": []}
 
         interests = get_user_interests(user_id)
-        profile_text = get_user_profile_text(user_id)
+        profile_text, user_embedding = get_user_profile_data(user_id)
         for line in profile_text.splitlines():
             if line.startswith("Interests:"):
                 saved_interests = [t.strip() for t in line.split("Interests:", 1)[1].split(",") if t.strip()]
                 if saved_interests:
                     interests = saved_interests
                 break
-        ranked_articles = rank_articles_with_llm(articles, interests)
+        ranked_articles = rank_articles_with_llm(articles, interests, user_embedding=user_embedding)
         top_articles = ranked_articles[:5]
         summaries = summarize_articles(top_articles)
         update_memory(user_id, top_articles)
@@ -215,12 +215,27 @@ def save_articles_to_db(articles):
     finally:
         db.close()
 
-def get_user_profile_text(user_id):
+def get_user_profile_data(user_id):
     db = SessionLocal()
-    uid = numeric_user_id(user_id)
-    profile = db.query(UserProfile).filter_by(user_id=uid).first()
-    db.close()
-    return profile.profile_text if profile else "General news reader"
+    try:
+        uid = numeric_user_id(user_id)
+        profile = db.query(UserProfile).filter_by(user_id=uid).first()
+        if not profile:
+            return "General news reader", None
+        emb = None
+        if profile.embedding:
+            try:
+                emb = json.loads(profile.embedding)
+            except Exception:
+                emb = None
+        return (profile.profile_text or "General news reader"), emb
+    finally:
+        db.close()
+
+
+def get_user_profile_text(user_id):
+    text, _ = get_user_profile_data(user_id)
+    return text
 
 from datetime import datetime, timedelta
 from apscheduler.schedulers.background import BackgroundScheduler

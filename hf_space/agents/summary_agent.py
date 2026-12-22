@@ -148,6 +148,7 @@ def summarize_articles(articles):
             "source": article["source"],
             "link": link,
             "published": article.get("published", ""),
+            "source_count": article.get("source_count", 1),
         })
 
     return results

@@ -13,15 +13,40 @@ def calculate_similarity(vec1_list, vec2_list):
 
 
 
-def deduplicate_articles(articles):
-    seen_titles = set()
+def deduplicate_articles(articles, embeddings=None, similarity_threshold=0.82):
+    """Deduplicate by exact title and semantic similarity, attaching cluster source counts."""
     unique_articles = []
+    unique_embeddings = []
+    seen_titles = set()
 
-    for article in articles:
-        title = article["title"].lower()
-        if title not in seen_titles:
-            seen_titles.add(title)
-            unique_articles.append(article)
+    for idx, article in enumerate(articles):
+        title = article["title"].strip().lower()
+        if title in seen_titles:
+            continue
+
+        art_emb = embeddings[idx] if embeddings is not None else None
+        matched_idx = None
+        if art_emb is not None:
+            for u_idx, u_emb in enumerate(unique_embeddings):
+                if calculate_similarity(art_emb, u_emb) >= similarity_threshold:
+                    matched_idx = u_idx
+                    break
+
+        if matched_idx is not None:
+            rep = unique_articles[matched_idx]
+            sources = rep.setdefault("related_sources", [rep.get("source", "Unknown")])
+            src = article.get("source", "Unknown")
+            if src not in sources:
+                sources.append(src)
+            rep["source_count"] = len(sources)
+            continue
+
+        seen_titles.add(title)
+        clustered = dict(article)
+        clustered["source_count"] = 1
+        clustered["related_sources"] = [article.get("source", "Unknown")]
+        unique_articles.append(clustered)
+        unique_embeddings.append(art_emb)
 
     return unique_articles
      
@@ -81,35 +106,34 @@ Respond with ONLY a number.
         print(f"Warning: Failed to score article with Groq: {e}")
         return 0
 
-def rank_articles_with_llm(articles, interests):
-    scored_articles = []
-    
-    # Deduplicate first
-    unique_articles = deduplicate_articles(articles)
-    
-    print(f"Ranking {len(unique_articles)} articles for interests: {interests}")
-    
-    # Generate embedding for interests (simplistic approach: concat interests)
-    interest_text = ", ".join(interests)
+def rank_articles_with_llm(articles, interests, user_embedding=None):
+    """Hybrid ranker: semantic similarity (interests + user profile) + heuristics + story clustering."""
+    if not articles:
+        return []
+
+    # Compute embeddings once for both ranking and semantic deduplication
+    article_embeddings = [
+        embed(f"{art.get('title', '')} {art.get('summary', '')}")
+        for art in articles
+    ]
+
+    interest_text = ", ".join(interests) if interests else "Technology"
     interest_embedding = embed(interest_text)
 
-    for article in unique_articles:
-        score = 0
-        
-        # 1. Vector Similarity Score (if models loaded)
-        article_embedding = embed(article['title'] + " " + article['summary'])
-        sim = calculate_similarity(interest_embedding, article_embedding)
-        score += sim * 10  # Weight similarity heavily (0-1 -> 0-10)
-        
-        # 2. Heuristic Score (Recency, Sources)
-        score += score_article(article)
-        
-        # 3. LLM Score (Optional/Refinement)
-        # score += llm_score_article(article, interests)
+    scored_articles = []
+    for article, art_emb in zip(articles, article_embeddings):
+        interest_sim = calculate_similarity(interest_embedding, art_emb)
+        if user_embedding is not None:
+            profile_sim = calculate_similarity(user_embedding, art_emb)
+            semantic_score = (0.6 * profile_sim + 0.4 * interest_sim) * 10
+        else:
+            semantic_score = interest_sim * 10
 
-        scored_articles.append((article, score))
-        
-    # Sort by score desc
-    scored_articles.sort(key=lambda x: x[1], reverse=True)
-    
-    return [a[0] for a in scored_articles]
+        total_score = semantic_score + score_article(article)
+        scored_articles.append((article, art_emb, total_score))
+
+    scored_articles.sort(key=lambda x: x[2], reverse=True)
+
+    sorted_articles = [item[0] for item in scored_articles]
+    sorted_embeddings = [item[1] for item in scored_articles]
+    return deduplicate_articles(sorted_articles, embeddings=sorted_embeddings)
