@@ -1,5 +1,10 @@
 import os
-from fastapi import FastAPI, Query
+import time
+import threading
+from fastapi import FastAPI, Query, Request
+from slowapi import Limiter, _rate_limit_exceeded_handler
+from slowapi.errors import RateLimitExceeded
+from slowapi.util import get_remote_address
 from agents.briefing_agent import generate_daily_briefing
 
 # ... existing imports ...
@@ -10,7 +15,41 @@ from agents.summary_agent import summarize_articles
 from agents.memory_agent import update_memory, get_user_interests
 from utils.user_identity import numeric_user_id
 
+limiter = Limiter(key_func=get_remote_address)
 app = FastAPI()
+app.state.limiter = limiter
+app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+
+_cache_lock = threading.Lock()
+_news_cache = {}       # (topic_lower, user_id) -> (expires_at, payload)
+_briefing_cache = {}   # user_id -> (expires_at, payload)
+NEWS_CACHE_TTL = 300   # 5 minutes
+BRIEFING_CACHE_TTL = 120  # 2 minutes
+
+
+def _get_cached(cache_dict, key):
+    with _cache_lock:
+        entry = cache_dict.get(key)
+        if not entry:
+            return None
+        expires_at, payload = entry
+        if time.monotonic() > expires_at:
+            cache_dict.pop(key, None)
+            return None
+        return payload
+
+
+def _set_cached(cache_dict, key, payload, ttl):
+    with _cache_lock:
+        cache_dict[key] = (time.monotonic() + ttl, payload)
+
+
+def _invalidate_user_caches(user_id: str):
+    with _cache_lock:
+        _briefing_cache.pop(user_id, None)
+        stale_keys = [k for k in _news_cache if k[1] == user_id]
+        for k in stale_keys:
+            _news_cache.pop(k, None)
 
 from fastapi.middleware.cors import CORSMiddleware
 app.add_middleware(
@@ -27,15 +66,27 @@ def home():
     return {"backend": "up"}
 
 @app.get("/briefing")
-def get_briefing(user_id: str = "user_1"):
+@limiter.limit("15/minute")
+def get_briefing(request: Request, user_id: str = "user_1"):
+    cached = _get_cached(_briefing_cache, user_id)
+    if cached is not None:
+        return cached
     try:
         briefing = generate_daily_briefing(numeric_user_id(user_id))
-        return {"briefing": briefing}
+        payload = {"briefing": briefing}
+        if not briefing.startswith(("Error ", "No news available")):
+            _set_cached(_briefing_cache, user_id, payload, BRIEFING_CACHE_TTL)
+        return payload
     except Exception as e:
         return {"briefing": f"Error generating briefing: {str(e)}"}
 
 @app.get("/news/{topic}")
-def get_news(topic: str, user_id: str = "user_1"):
+@limiter.limit("30/minute")
+def get_news(request: Request, topic: str, user_id: str = "user_1"):
+    cache_key = (topic.strip().lower(), user_id)
+    cached = _get_cached(_news_cache, cache_key)
+    if cached is not None:
+        return cached
     try:
         articles = get_articles_for_topic(topic)
         
@@ -54,13 +105,15 @@ def get_news(topic: str, user_id: str = "user_1"):
         top_articles = ranked_articles[:5]
         summaries = summarize_articles(top_articles)
         update_memory(user_id, top_articles)
-        save_articles_to_db(top_articles)
+        save_articles_to_db(summaries)
 
-        return {
+        payload = {
             "user_id": user_id,
             "interests": interests,
             "news": summaries
         }
+        _set_cached(_news_cache, cache_key, payload, NEWS_CACHE_TTL)
+        return payload
     except Exception as e:
         return {"message": f"Error fetching news: {str(e)}", "news": []}
 
@@ -134,6 +187,7 @@ def save_profile(payload: ProfileUpdate):
             )
             db.add(profile)
         db.commit()
+        _invalidate_user_caches(payload.user_id)
         return {"status": "success", "user_id": payload.user_id, "interests": cleaned}
     finally:
         db.close()
@@ -169,6 +223,7 @@ def submit_feedback(feedback: Feedback):
     
     db.commit()
     db.close()
+    _invalidate_user_caches(feedback.user_id)
     
     return {"status": "success", "message": "Feedback recorded and profile updated"}
 
