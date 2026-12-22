@@ -3,7 +3,6 @@
 An end-to-end, AI-powered news reader and daily briefing platform that fetches live RSS feeds, ranks articles by user interests, summarizes them concurrently with Groq LLMs, and learns from user feedback using semantic embeddings.
 
 🔗 **Live Demo:** https://darshanrevankar24.github.io/newsReader/  
-🚀 **Backend API (Hugging Face Spaces):** https://darshanrevankar-newsai.hf.space
 
 ---
 
