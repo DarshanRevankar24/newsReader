@@ -1,5 +1,8 @@
 # 📰 NewsAI — Personalized Agentic AI News Reader
 
+[![Backend Tests](https://github.com/DarshanRevankar24/newsReader/actions/workflows/test.yml/badge.svg)](https://github.com/DarshanRevankar24/newsReader/actions/workflows/test.yml)
+[![Sync to Hugging Face hub](https://github.com/DarshanRevankar24/newsReader/actions/workflows/sync_to_hf.yml/badge.svg)](https://github.com/DarshanRevankar24/newsReader/actions/workflows/sync_to_hf.yml)
+
 An end-to-end, AI-powered news reader and daily briefing platform that fetches live RSS feeds, ranks articles by user interests, summarizes them concurrently with Groq LLMs, and learns from user feedback using semantic embeddings.
 
 🔗 **Live Demo:** https://darshanrevankar24.github.io/newsReader/  
@@ -9,11 +12,11 @@ An end-to-end, AI-powered news reader and daily briefing platform that fetches l
 ## ✨ Features
 
 - **Parallel & Cached AI Summarization:** Checks SQLite for existing article summaries by URL and summarizes only uncached articles concurrently via `ThreadPoolExecutor` + Groq LLM (`summary_agent.py`).
-- **Semantic Daily Briefing:** Computes `all-MiniLM-L6-v2` sentence embeddings for articles and ranks candidate stories by cosine similarity against each user's `UserProfile.embedding` (`briefing_agent.py`).
-- **Background Feed Ingestion:** Uses `APScheduler` to periodically fetch, summarize, and embed top categories (`Technology`, `AI`, `World`, `Business`, `Science`) so `/briefing` stays fresh even on a cold start.
-- **Persistent User Profiles & Onboarding:** Generates a unique visitor ID in `localStorage` (with optional custom username) and provides an **Interests** modal synced to `/profile`.
-- **Bookmarks & Article Freshness:** Displays relative published timestamps (`2h ago`, `1d ago`, etc.) and includes a **Saved** (Read Later) view backed by `localStorage`.
-- **Feedback Loop:** Like / Dislike actions log interactions and update the user's semantic profile vector in real time.
+- **Semantic Story Clustering & Hybrid Ranking:** Deduplicates near-identical coverage across outlets via cosine similarity (`all-MiniLM-L6-v2`) with multi-source badges, and ranks articles using both `UserProfile.embedding` and topic heuristics (`rank_agent.py`).
+- **Semantic Daily Briefing + Audio (TTS):** Ranks candidate stories by cosine similarity against `UserProfile.embedding` (`briefing_agent.py`) and includes a browser **Listen** button via `window.speechSynthesis`.
+- **Background Feed Ingestion, Caching & Rate Limiting:** `APScheduler` refreshes top categories every 30 minutes, while TTL response caching and `slowapi` rate limits protect API latency and Groq quota.
+- **"For You" Feed, Interests Modal & Bookmarks:** Generates a personalized multi-topic **For You** feed, persists unique visitor IDs and **Interests** in `localStorage` + `/profile`, shows relative freshness & read-time estimates, and supports **Saved** articles, copy-to-clipboard, Light/Dark theme, and PWA installability.
+- **Feedback Loop & CI:** Like / Dislike actions update the user's semantic profile vector in real time, and `pytest` runs automatically on every push via GitHub Actions.
 
 ---
 
