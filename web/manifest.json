@@ -1,0 +1,16 @@
+{
+  "name": "NewsAI — Personalized AI News Reader",
+  "short_name": "NewsAI",
+  "description": "AI-summarized, ranked news and daily briefings tailored to your interests.",
+  "start_url": ".",
+  "display": "standalone",
+  "background_color": "#07080f",
+  "theme_color": "#8b5cf6",
+  "icons": [
+    {
+      "src": "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📰</text></svg>",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

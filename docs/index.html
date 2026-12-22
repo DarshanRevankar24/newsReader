@@ -5,6 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>NewsAI — Your Personalized AI News Reader</title>
   <meta name="description" content="Get AI-powered, personalized news summaries on any topic. Powered by LLM agents and curated RSS feeds." />
+  <meta name="theme-color" content="#8b5cf6" />
+  <link rel="manifest" href="manifest.json" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet" />
@@ -416,6 +418,41 @@
     }
     .btn-primary:disabled { opacity: 0.6; cursor: not-allowed; }
 
+    body.light-theme {
+      --bg-primary:    #f8fafc;
+      --bg-secondary:  #eef2ff;
+      --bg-card:       rgba(255,255,255,0.85);
+      --bg-card-hover: #ffffff;
+      --border:        rgba(15,23,42,0.12);
+      --border-glow:   rgba(99,102,241,0.4);
+      --text-primary:   #0f172a;
+      --text-secondary: #475569;
+      --text-muted:     #64748b;
+      --shadow-card: 0 4px 20px rgba(15,23,42,0.08);
+    }
+    body.light-theme .bg-mesh { opacity: 0.25; }
+    body.light-theme .bg-grid { opacity: 0.04; }
+    body.light-theme nav { background: rgba(248,250,252,0.85); }
+    body.light-theme .modal-card { background: #ffffff; }
+    body.light-theme .toast { background: rgba(255,255,255,0.96); }
+
+    .cluster-pill {
+      display: inline-flex; align-items: center; gap: 4px;
+      padding: 2px 8px; border-radius: 50px;
+      background: rgba(16,185,129,0.14); color: #34d399;
+      border: 1px solid rgba(16,185,129,0.3);
+      font-size: 0.72rem; font-weight: 600;
+    }
+    .briefing-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .tts-btn {
+      padding: 8px 14px; border-radius: 50px;
+      border: 1px solid var(--border); background: var(--bg-card);
+      color: var(--text-primary); font-family: inherit; font-size: 0.82rem; font-weight: 600;
+      cursor: pointer; transition: all 0.2s;
+    }
+    .tts-btn:hover { border-color: var(--accent-1); background: rgba(139,92,246,0.15); }
+    .tts-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
     /* ===================== EMPTY / ERROR STATES ===================== */
     .empty-state {
       text-align: center; padding: 60px 20px; grid-column: 1/-1;
@@ -483,11 +520,17 @@
         <span class="logo-text">News<span>AI</span></span>
       </a>
       <div class="nav-user">
+        <button class="nav-btn" id="for-you-btn" onclick="loadForYouFeed()" title="Personalized feed from your interests">
+          ✨ For You
+        </button>
         <button class="nav-btn" id="saved-tab-btn" onclick="toggleSavedView()">
           🔖 Saved <span class="saved-badge" id="saved-count">0</span>
         </button>
         <button class="nav-btn" onclick="openInterestsModal()" title="Customize your interests">
           ⚙️ Interests
+        </button>
+        <button class="nav-btn" id="theme-toggle-btn" onclick="toggleTheme()" title="Toggle Light/Dark theme">
+          🌙
         </button>
         <label for="username-input">Your name:</label>
         <input type="text" id="username-input" placeholder="e.g. darshan" maxlength="20" autocomplete="off" />
@@ -538,9 +581,14 @@
         📋 Daily AI Briefing
         <span class="pill">Personalized</span>
       </div>
-      <button id="briefing-btn" onclick="loadBriefing()">
-        ✨ Generate My Briefing
-      </button>
+      <div class="briefing-controls">
+        <button class="tts-btn" id="tts-btn" onclick="toggleBriefingAudio()" style="display:none">
+          🔊 Listen
+        </button>
+        <button id="briefing-btn" onclick="loadBriefing()">
+          ✨ Generate My Briefing
+        </button>
+      </div>
     </div>
     <div id="briefing-box">
       <div id="briefing-text">Loading your personalized briefing...</div>
@@ -666,6 +714,9 @@
 
   // ── Fetch News ──────────────────────────────────────────────────────────────
   async function fetchNews(topic) {
+    if (showingSaved) toggleSavedView(false);
+    const forYouBtn = document.getElementById('for-you-btn');
+    if (forYouBtn) forYouBtn.classList.remove('active');
     currentTopic = topic;
     const section = document.getElementById('news-section');
     const grid = document.getElementById('news-grid');
@@ -728,15 +779,23 @@
     const saved = isArticleSaved(art.link);
     const delay = mode === 'feed' ? `animation-delay:${idx * 0.07}s` : '';
     const timeLabel = formatPublishedDate(art.published);
+    const readTime = estimateReadTime(art.summary);
+    const clusterBadge = (art.source_count && art.source_count > 1)
+      ? `<span class="cluster-pill" title="Same story covered by multiple outlets">📰 ${art.source_count} sources</span>`
+      : '';
     const saveAction = mode === 'feed'
       ? `toggleSaveArticle(${idx})`
       : `removeSavedArticle('${escHtml(art.link || '')}')`;
+    const copyAction = mode === 'feed'
+      ? `copyArticleSummary(${idx}, 'feed')`
+      : `copyArticleSummary(${idx}, 'saved')`;
 
     return `
       <div class="news-card" style="${delay}">
         <div class="card-source">
           <span class="source-badge">${escHtml(art.source || 'Unknown')}</span>
-          <span class="card-time">${escHtml(timeLabel)}</span>
+          ${clusterBadge}
+          <span class="card-time">${escHtml(timeLabel)} · ${readTime}</span>
         </div>
         <div class="card-title">${escHtml(art.title || 'No title')}</div>
         <div class="card-summary">${escHtml(art.summary || 'No summary available.')}</div>
@@ -746,9 +805,87 @@
           <button class="action-btn save ${saved ? 'saved' : ''}" onclick="${saveAction}" title="Save for later">
             ${saved ? '🔖 Saved' : '🔖 Save'}
           </button>
+          <button class="action-btn" onclick="${copyAction}" title="Copy summary">📋 Copy</button>
           ${art.link ? `<a class="action-btn read-more" href="${escHtml(art.link)}" target="_blank" rel="noopener">Read →</a>` : ''}
         </div>
       </div>`;
+  }
+
+  function estimateReadTime(text) {
+    const words = String(text || '').trim().split(/\s+/).filter(Boolean).length;
+    const mins = Math.max(1, Math.round(words / 180));
+    return `~${mins}m read`;
+  }
+
+  async function copyArticleSummary(idx, mode) {
+    const list = mode === 'saved' ? getSavedArticles() : currentArticles;
+    const art = list[idx];
+    if (!art) return;
+    const text = `${art.title}\n\n${art.summary}${art.link ? `\n\nRead more: ${art.link}` : ''}`;
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast('Copied summary to clipboard!', 'success');
+    } catch {
+      showToast('Could not copy to clipboard.', 'error');
+    }
+  }
+
+  // ── For You Personalized Feed ───────────────────────────────────────────────
+  async function loadForYouFeed() {
+    if (showingSaved) toggleSavedView(false);
+    if (activeChip) { activeChip.classList.remove('active'); activeChip = null; }
+    document.getElementById('for-you-btn').classList.add('active');
+
+    const saved = getSavedInterests();
+    const topics = (saved.length ? saved : ['Technology', 'AI', 'World']).slice(0, 3);
+    currentTopic = 'For You';
+
+    const section = document.getElementById('news-section');
+    const grid = document.getElementById('news-grid');
+    const pill = document.getElementById('topic-pill');
+    pill.textContent = `For You · ${topics.join(', ')}`;
+    section.style.display = 'block';
+    section.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    grid.innerHTML = Array.from({length:6}).map(() => skeletonCard()).join('');
+
+    try {
+      const uid = encodeURIComponent(getUserId());
+      const responses = await Promise.all(
+        topics.map(t =>
+          fetch(`${API_BASE}/news/${encodeURIComponent(t)}?user_id=${uid}`)
+            .then(r => r.ok ? r.json() : { news: [] })
+            .catch(() => ({ news: [] }))
+        )
+      );
+      const seenLinks = new Set();
+      const merged = [];
+      for (const res of responses) {
+        for (const art of (res.news || [])) {
+          if (art.link && seenLinks.has(art.link)) continue;
+          if (art.link) seenLinks.add(art.link);
+          merged.push(art);
+        }
+      }
+      renderNews({ news: merged.slice(0, 9) });
+    } catch (err) {
+      showToast('Could not load For You feed.', 'error');
+    }
+  }
+
+  // ── Theme Toggle ────────────────────────────────────────────────────────────
+  function initTheme() {
+    const saved = localStorage.getItem('newsai_theme') || 'dark';
+    const isLight = saved === 'light';
+    document.body.classList.toggle('light-theme', isLight);
+    const btn = document.getElementById('theme-toggle-btn');
+    if (btn) btn.textContent = isLight ? '☀️' : '🌙';
+  }
+
+  function toggleTheme() {
+    const isLight = document.body.classList.toggle('light-theme');
+    localStorage.setItem('newsai_theme', isLight ? 'light' : 'dark');
+    const btn = document.getElementById('theme-toggle-btn');
+    if (btn) btn.textContent = isLight ? '☀️' : '🌙';
   }
 
   // ── Bookmarks / Read Later ──────────────────────────────────────────────────
@@ -963,6 +1100,8 @@
       if (!res.ok) throw new Error(`Server error: ${res.status}`);
       const data = await res.json();
       text.textContent = data.briefing || 'No briefing available.';
+      const ttsBtn = document.getElementById('tts-btn');
+      if (ttsBtn && 'speechSynthesis' in window) ttsBtn.style.display = 'inline-flex';
       showToast('Daily briefing ready!', 'success');
     } catch(err) {
       text.textContent = `Couldn't load briefing: ${err.message}`;
@@ -971,6 +1110,27 @@
       btn.disabled = false;
       btn.innerHTML = '✨ Refresh Briefing';
     }
+  }
+
+  function toggleBriefingAudio() {
+    if (!('speechSynthesis' in window)) {
+      showToast('Text-to-speech is not supported in this browser.', 'error');
+      return;
+    }
+    const ttsBtn = document.getElementById('tts-btn');
+    if (window.speechSynthesis.speaking) {
+      window.speechSynthesis.cancel();
+      ttsBtn.textContent = '🔊 Listen';
+      return;
+    }
+    const text = document.getElementById('briefing-text').textContent.trim();
+    if (!text) return;
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.rate = 1.02;
+    utterance.onend = () => { ttsBtn.textContent = '🔊 Listen'; };
+    utterance.onerror = () => { ttsBtn.textContent = '🔊 Listen'; };
+    ttsBtn.textContent = '⏹ Stop';
+    window.speechSynthesis.speak(utterance);
   }
 
   // ── Feedback ────────────────────────────────────────────────────────────────
@@ -1027,6 +1187,7 @@
 
   // ── Auto-load on first visit ─────────────────────────────────────────────────
   window.addEventListener('DOMContentLoaded', () => {
+    initTheme();
     getVisitorId();
     updateSavedCount();
     syncProfileOnLoad();
